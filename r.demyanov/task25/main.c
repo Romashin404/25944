@@ -7,6 +7,35 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+static int send_line(int fd)
+{
+    char *line = NULL;
+    size_t capacity = 0;
+    ssize_t length = getline(&line, &capacity, stdin);
+    int result = EXIT_SUCCESS;
+
+    if (length == -1 && !feof(stdin)) {
+        perror("getline");
+        result = EXIT_FAILURE;
+    }
+
+    for (ssize_t offset = 0; offset < length;) {
+        ssize_t written = write(fd, line + offset, (size_t)(length - offset));
+        if (written == -1) {
+            if (errno == EINTR) {
+                continue;
+            }
+            perror("write");
+            result = EXIT_FAILURE;
+            break;
+        }
+        offset += written;
+    }
+
+    free(line);
+    return result;
+}
+
 int main(void)
 {
     int channel[2];
@@ -25,20 +54,9 @@ int main(void)
 
     if (child == 0) {
         close(channel[0]);
-
-        const char message[] = "Hello, World! MiXeD CaSe 123.\n";
-        ssize_t written;
-        do {
-            written = write(channel[1], message, sizeof message - 1);
-        } while (written == -1 && errno == EINTR);
-
-        if (written == -1) {
-            perror("write");
-        }
+        int result = send_line(channel[1]);
         close(channel[1]);
-        _exit(written == (ssize_t)(sizeof message - 1)
-                  ? EXIT_SUCCESS
-                  : EXIT_FAILURE);
+        _exit(result);
     }
 
     close(channel[1]);
