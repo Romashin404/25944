@@ -7,33 +7,47 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-static int send_line(int fd)
+static int write_all(int fd, const unsigned char *buffer, size_t length)
 {
-    char *line = NULL;
-    size_t capacity = 0;
-    ssize_t length = getline(&line, &capacity, stdin);
-    int result = EXIT_SUCCESS;
-
-    if (length == -1 && !feof(stdin)) {
-        perror("getline");
-        result = EXIT_FAILURE;
-    }
-
-    for (ssize_t offset = 0; offset < length;) {
-        ssize_t written = write(fd, line + offset, (size_t)(length - offset));
+    for (size_t offset = 0; offset < length;) {
+        ssize_t written = write(fd, buffer + offset, length - offset);
         if (written == -1) {
             if (errno == EINTR) {
                 continue;
             }
             perror("write");
-            result = EXIT_FAILURE;
-            break;
+            return EXIT_FAILURE;
         }
-        offset += written;
+        offset += (size_t)written;
     }
 
-    free(line);
-    return result;
+    return EXIT_SUCCESS;
+}
+
+static int send_line(int fd)
+{
+    unsigned char buffer[256];
+    size_t length = 0;
+    int c;
+
+    while ((c = fgetc(stdin)) != EOF) {
+        buffer[length++] = (unsigned char)c;
+        if (c == '\n') {
+            return write_all(fd, buffer, length);
+        }
+        if (length == sizeof buffer) {
+            if (write_all(fd, buffer, length) != EXIT_SUCCESS) {
+                return EXIT_FAILURE;
+            }
+            length = 0;
+        }
+    }
+
+    if (ferror(stdin)) {
+        perror("fgetc");
+        return EXIT_FAILURE;
+    }
+    return write_all(fd, buffer, length);
 }
 
 int main(void)
